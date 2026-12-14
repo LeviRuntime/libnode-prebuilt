@@ -1,5 +1,5 @@
 {
-    "upstream": "",
-    "source": "",
-    "version": ""
+    "upstream": "v26.15.0",
+    "source": "d818f1a89471e73fe9d139b743784b7a9d24224c",
+    "version": "26.15.0"
 }
