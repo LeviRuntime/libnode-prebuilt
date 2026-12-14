@@ -71,7 +71,7 @@ jobs:
 
       - name: Package release assets
         if: steps.check.outputs.has_update == 'true'
-        run: python scripts/package.py
+        run: python -u scripts/package.py
 
       - name: Verify release checksums
         if: steps.check.outputs.has_update == 'true'
