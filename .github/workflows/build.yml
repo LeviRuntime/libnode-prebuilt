@@ -6,7 +6,11 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Stable Node.js tag, for example v24.1.0. Leave empty to detect.
+        description: Published package version, for example 26.15.0 or 26.15.0-patch.1. Leave empty to detect.
+        required: false
+        type: string
+      upstream_tag:
+        description: Stable Node.js source tag, for example v26.15.0. Must match the package version core.
         required: false
         type: string
       jobs:
@@ -39,6 +43,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           FORCED_VERSION: ${{ inputs.version }}
+          FORCED_UPSTREAM_TAG: ${{ inputs.upstream_tag }}
         run: python scripts/check_update.py
 
       - name: Setup Visual Studio build tools
@@ -55,7 +60,7 @@ jobs:
       - name: Build Node.js DLL and SDK
         if: steps.check.outputs.has_update == 'true'
         env:
-          NODE_VERSION: ${{ steps.check.outputs.version }}
+          NODE_VERSION: ${{ steps.check.outputs.node_version }}
           NODE_SOURCE: ${{ steps.check.outputs.source }}
           BUILD_JOBS: ${{ inputs.jobs || 4 }}
         run: python scripts/build.py
@@ -82,30 +87,32 @@ jobs:
             dist/*.sha256
           compression-level: 0
 
+      - name: Record verified upstream source
+        id: commit
+        if: steps.check.outputs.source != ''
+        env:
+          PACKAGE_VERSION: ${{ steps.check.outputs.version }}
+          NODE_UPSTREAM: ${{ steps.check.outputs.node_version }}
+          NODE_SOURCE: ${{ steps.check.outputs.source }}
+        run: python scripts/update_state.py --commit
+
       - name: Publish release assets
         if: steps.check.outputs.has_update == 'true'
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ steps.check.outputs.version }}
-          target_commitish: ${{ github.sha }}
+          tag_name: ${{ steps.check.outputs.tag }}
+          target_commitish: ${{ steps.commit.outputs.sha }}
           name: libnode ${{ steps.check.outputs.version }} (Windows x64)
           fail_on_unmatched_files: true
           files: |
             dist/*.tar.gz
             dist/*.sha256
           body: |
-            Node.js `${{ steps.check.outputs.version }}` (`${{ steps.check.outputs.source }}`), built for Windows x64.
+            Node.js source `${{ steps.check.outputs.node_version }}` (`${{ steps.check.outputs.source }}`), published as `${{ steps.check.outputs.tag }}`.
 
             Separate assets: `libnode-windows-x64.tar.gz` and `node-modules-windows-x64.tar.gz` for runtime use, `sdk-windows-x64.tar.gz` for development, and `pdb-windows-x64.tar.gz` for matching debug symbols. Each archive has a `.sha256` sidecar.
 
             Build profile: release, DLL output, MSVC `/MD` runtime.
-
-      - name: Record verified upstream source
-        if: steps.check.outputs.has_update == 'true'
-        env:
-          NODE_VERSION: ${{ steps.check.outputs.version }}
-          NODE_SOURCE: ${{ steps.check.outputs.source }}
-        run: python scripts/update_state.py --commit
 
       - name: Checkout xmake package repository
         uses: actions/checkout@v7
@@ -116,6 +123,6 @@ jobs:
 
       - name: Update and push xmake SDK package
         env:
-          NODE_VERSION: ${{ steps.check.outputs.version }}
+          PACKAGE_VERSION: ${{ steps.check.outputs.version }}
           PACKAGE_SHA256: ${{ steps.check.outputs.package_sha256 }}
         run: python scripts/update_package.py --repository build/xmake-repo --commit
