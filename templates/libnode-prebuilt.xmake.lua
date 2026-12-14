@@ -1,6 +1,6 @@
 package("libnode-prebuilt")
     set_homepage("https://github.com/LeviRuntime/libnode-prebuilt")
-    set_description("Prebuilt Node.js development SDK for LeviRuntime; runtime files are distributed separately")
+    set_description("Prebuilt Node.js libnode.dll and development SDK for LeviRuntime")
     set_license("MIT")
     add_urls("https://github.com/LeviRuntime/libnode-prebuilt/releases/download/v$(version)/sdk-windows-x64.tar.gz")
 
