@@ -1,0 +1,121 @@
+name: Build libnode
+
+on:
+  schedule:
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable Node.js tag, for example v24.1.0. Leave empty to detect.
+        required: false
+        type: string
+      jobs:
+        description: Parallel build jobs
+        type: number
+        default: 4
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-libnode
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Check for a new Node.js release
+        id: check
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORCED_VERSION: ${{ inputs.version }}
+        run: python scripts/check_update.py
+
+      - name: Setup Visual Studio build tools
+        if: steps.check.outputs.has_update == 'true'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          vsversion: '2022'
+          arch: x64
+
+      - name: Install NASM
+        if: steps.check.outputs.has_update == 'true'
+        run: choco install nasm --no-progress -y
+
+      - name: Build Node.js DLL and SDK
+        if: steps.check.outputs.has_update == 'true'
+        env:
+          NODE_VERSION: ${{ steps.check.outputs.version }}
+          NODE_SOURCE: ${{ steps.check.outputs.source }}
+          BUILD_JOBS: ${{ inputs.jobs || 4 }}
+        run: python scripts/build.py
+
+      - name: Verify staged outputs
+        if: steps.check.outputs.has_update == 'true'
+        run: python scripts/verify.py
+
+      - name: Package release assets
+        if: steps.check.outputs.has_update == 'true'
+        run: python scripts/package.py
+
+      - name: Verify release checksums
+        if: steps.check.outputs.has_update == 'true'
+        run: python scripts/verify.py
+
+      - name: Upload build artifacts
+        if: steps.check.outputs.has_update == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: libnode-${{ steps.check.outputs.version }}-windows-x64
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+          compression-level: 0
+
+      - name: Publish release assets
+        if: steps.check.outputs.has_update == 'true'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.check.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: libnode ${{ steps.check.outputs.version }} (Windows x64)
+          fail_on_unmatched_files: true
+          files: |
+            dist/*.tar.gz
+            dist/*.sha256
+          body: |
+            Node.js `${{ steps.check.outputs.version }}` (`${{ steps.check.outputs.source }}`), built for Windows x64.
+
+            Separate assets: `libnode-windows-x64.tar.gz` and `node-modules-windows-x64.tar.gz` for runtime use, `sdk-windows-x64.tar.gz` for development, and `pdb-windows-x64.tar.gz` for matching debug symbols. Each archive has a `.sha256` sidecar.
+
+            Build profile: release, DLL output, MSVC `/MD` runtime.
+
+      - name: Record verified upstream source
+        if: steps.check.outputs.has_update == 'true'
+        env:
+          NODE_VERSION: ${{ steps.check.outputs.version }}
+          NODE_SOURCE: ${{ steps.check.outputs.source }}
+        run: python scripts/update_state.py --commit
+
+      - name: Checkout xmake package repository
+        uses: actions/checkout@v7
+        with:
+          repository: LeviRuntime/xmake-repo
+          token: ${{ secrets.XMAKE_REPO_TOKEN }}
+          path: build/xmake-repo
+
+      - name: Update and push xmake SDK package
+        env:
+          NODE_VERSION: ${{ steps.check.outputs.version }}
+          PACKAGE_SHA256: ${{ steps.check.outputs.package_sha256 }}
+        run: python scripts/update_package.py --repository build/xmake-repo --commit

@@ -1,0 +1,22 @@
+package("libnode-prebuilt")
+    set_homepage("https://github.com/LeviRuntime/libnode-prebuilt")
+    set_description("Prebuilt Node.js development SDK for LeviRuntime; runtime files are distributed separately")
+    set_license("MIT")
+    add_urls("https://github.com/LeviRuntime/libnode-prebuilt/releases/download/v$(version)/sdk-windows-x64.tar.gz")
+
+    add_versionfiles("versions.txt")
+
+    on_install("windows|x64", function(package)
+        assert(os.isfile("include/node/node.h"), "The libnode SDK archive is missing Node.js headers")
+        assert(os.isfile("lib/node.lib"), "The libnode SDK archive is missing the import library")
+        assert(os.isfile("LICENSE"), "The libnode SDK archive is missing the Node.js license")
+        os.cp("include", package:installdir())
+        os.cp("lib", package:installdir())
+        os.cp("LICENSE", package:installdir())
+    end)
+
+    on_test(function(package)
+        assert(os.isfile(package:installdir("include/node/node.h")))
+        assert(os.isfile(package:installdir("lib/node.lib")))
+        assert(os.isfile(package:installdir("LICENSE")))
+    end)
